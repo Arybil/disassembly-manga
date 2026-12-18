@@ -331,6 +331,8 @@ SOLVED end-to-end (verified on ep01–ep05, 63 pages: seam 71 → 7, pages reada
 Use `scripts/unscramble_pages.py` (self-contained: seeds from `--urls` or `--seed`, node oracle +
 `vendor/seedrandom.js` beside it, `--rebuild` for PDF/CBZ, `--seam` to verify the metric).
 Full algorithm, the LFSR `dd` code and pitfalls: `references/scrambled-pages.md`.
+Recon 2026-12-18 for the paid ep08–ep10 (endpoint matrix, `<Y>` prefix structure, kuji state):
+`references/recon-220505.md`.
 
 ### Pitfalls that cost real time
 
