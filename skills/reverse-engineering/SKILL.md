@@ -13,6 +13,8 @@ metadata:
 
 # Reverse Engineering & Disassembly
 
+Repo: https://github.com/Arybil/disassembly-manga (skill id tetap `reverse-engineering`).
+
 Analyze compiled binaries (ELF/PE/Mach-O): fast triage, disassemble a function, find string
 xrefs, trace at runtime, and solve input checks with angr. Helpers are stdlib Python around
 binutils; radare2/Ghidra/gdb/angr are optional power tools (see `references/`).
