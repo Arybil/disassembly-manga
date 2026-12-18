@@ -43,7 +43,7 @@ binutils; radare2/Ghidra/gdb/angr are optional power tools (see `references/`).
 
 - binutils: `objdump`, `readelf`, `nm`, `strings` (Linux default; `apt-get install binutils`).
 - Optional: `gdb` (+ pwndbg), `radare2`/`rizin`, Ghidra (headless), `strace`/`ltrace`,
-  Python `angr` + `capstone`.
+  Python `angr` + `capstone`, `wabt` (`wasm2wat`, `wasm-decompile`) for WASM.
 - Check: `terminal(command=\"command -v objdump readelf nm strings file\")`.
 
 ### How to Run
@@ -118,6 +118,22 @@ More in `references/tool-cheatsheet.md` (radare2, Ghidra headless, gdb, checksec
 - Recovered input runs the binary to the success path (paste the output).
 - Patch: bytes before/after + behaviour change (e.g. "Wrong" → "Correct").
 - Every claim (function name, address, protection) cites triage/disasm output, never memory.
+
+### Cross-over: what the Piccoma case (Part 2) adds to the RE toolbox
+
+Part 2 is a worked reverse-engineering case; these techniques transfer to any binary/web target:
+
+- **WASM**: `wasm2wat` / `wasm-decompile` (`wabt`) read a wasm module; check env/branch conditions
+  before trusting a result (Part 2's `dd` has two parameter sets, JP vs local mirror — the wrong
+  one still "works", just yields a wrong answer).
+- **Custom PRNG / permutation**: recover the seed from data, reimplement the generator exactly
+  (`seedrandom@3.0.5` Fisher–Yates) rather than reimplementing "something similar".
+- **Seed derivation chain**: checksum from URL → rotate by digit-sum → LFSR XOR (`dd`) → seed.
+  Write the chain down step by step; never skip an intermediate transform.
+- **Metric-based verification**: define a numeric score (Part 2's seam metric, ~70 → ~6) instead of
+  eyeballing output — it proves both the decode and the failure.
+- **Tamper matrix**: to prove what is client-side vs server-side, probe one variable at a time and
+  record the status code (`expires` bumped → 404, `cs` swapped → 206, path guessed → 404).
 
 ---
 

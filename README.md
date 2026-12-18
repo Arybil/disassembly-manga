@@ -40,6 +40,9 @@ install.sh                    # copy semua skill ke ~/.hermes/skills/<kategori>/
 
 Triage, disasm satu fungsi, xref string, hex search, template solver angr. Helper stdlib Python
 di atas binutils; radare2/Ghidra/gdb/angr opsional.
+Bagian "Cross-over" merangkum teknik dari kasus Piccoma yang kepakai di RE umum: WASM
+(wasm2wat/wasm-decompile), PRNG+permutasi (seedrandom), rantai seed (checksum→rotate→LFSR),
+verifikasi pakai metrik (seam), dan tamper matrix.
 
 ### Part 2 — Piccoma de-scramble
 
