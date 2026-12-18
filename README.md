@@ -1,87 +1,84 @@
 # disassembly-manga
 
-Hermes Agent skills for reverse engineering & manga pipeline — binary disassembly/triage/angr,
-plus the Piccoma scramble de-scrambler + free-points toolkit.
+Satu skill Hermes Agent untuk dua pekerjaan:
 
-Repo: **disassembly-manga** (sebelumnya `reverse-engineering-skill`). Nama skill di Hermes
-tetap `reverse-engineering` dan `piccoma-download`, jadi `skill_view(name='...')` nggak pecah.
+1. **Reverse engineering & disassembly** — triage ELF/PE/Mach-O, disasm fungsi, xref string,
+   hex search, solver angr.
+2. **Piccoma manga** — ambil data & chapter, de-scramble tile 50 px (LFSR + seedrandom),
+   klaim chapter gratis, PDF/CBZ, lanjut translate/upload.
+
+Dulu dua skill terpisah (`reverse-engineering` di software-development dan `piccoma-download` di
+media) — sekarang **di-merge jadi satu**: `skills/media/disassembly-manga/`.
 
 ## Isi
 
 ```
-skills/
-  software-development/reverse-engineering/
-    SKILL.md                  # triage, disasm, xref, angr, pitfalls
-    scripts/
-      triage.py               # type, arch, protections (NX/PIE/canary/RELRO), imports, strings, entropy
-      disasm.py               # list funcs, disasm func/range, xref string -> code, hex search
-      angr_template.py        # template solver angr (stdin / argv1 / find-avoid)
-    references/
-      tool-cheatsheet.md      # objdump, readelf, nm, r2, ghidra headless, gdb, strace
-      angr-recipes.md         # symbolic stdin/argv, veritesting, hooks, unicorn
-      anti-analysis.md        # packing, anti-debug, patching, custom VM, PE/.NET
-  media/piccoma-download/
-    SKILL.md                  # pipeline Piccoma: fetch, de-scramble, translate, upload
-    scripts/
-      unscramble_pages.py     # CLI de-scramble + rebuild PDF/CBZ + metrik seam
-      refetch_with_fresh_sig.py
-      grab_next.py
-      piccoma_register.py
-      perm_batch.js           # permutasi seedrandom (butuh Node)
-      vendor/seedrandom.js
-    references/
-      scrambled-pages.md      # LFSR Galois seed 37 tap 11 + anatomi URL CDN + trik re-sign
-      page-structures.md
-      points-and-campaigns.md
-      free-points-kuji.md     # event 16442, aturan tiket WF, endpoint
+skills/media/disassembly-manga/
+  SKILL.md                    # Part 1: reverse engineering · Part 2: Piccoma pipeline
+  scripts/
+    triage.py                 # type, arch, protections (NX/PIE/canary/RELRO), imports, strings, entropy
+    disasm.py                 # list funcs, disasm func/range, xref string -> code, hex search
+    angr_template.py          # template solver angr (stdin / argv1 / find-avoid)
+    unscramble_pages.py       # CLI de-scramble 50px tiles + rebuild PDF/CBZ + metrik seam
+    refetch_with_fresh_sig.py # re-sign path list pakai query segar (expires 24 jam)
+    grab_next.py              # grabber multi-akun (cookie jar ~/piccoma/accounts/*.txt)
+    piccoma_register.py       # daftar akun Piccoma lewat proxy JP
+    perm_batch.js             # permutasi seedrandom (butuh Node)
+    vendor/seedrandom.js
+  references/
+    tool-cheatsheet.md        # objdump, readelf, nm, r2, ghidra headless, gdb, strace
+    angr-recipes.md           # symbolic stdin/argv, veritesting, hooks, unicorn
+    anti-analysis.md          # packing, anti-debug, patching, custom VM, PE/.NET
+    scrambled-pages.md        # LFSR Galois seed 37 tap 11, seed derivation, anatomi URL CDN, re-sign
+    page-structures.md        # struktur HTML product/episode list
+    points-and-campaigns.md   # endpoint poin, kupon, kuji, freeplus
+    free-points-kuji.md       # event 16442, aturan tiket WF, download WF
 install.sh                    # copy semua skill ke ~/.hermes/skills/<kategori>/
 ```
 
-### `reverse-engineering` — disassembly umum
+### Part 1 — reverse engineering
 
-Triage ELF/PE/Mach-O, disasm satu fungsi, xref string, hex search, template solver angr.
-Helper-nya stdlib Python di atas binutils; radare2/Ghidra/gdb/angr opsional.
+Triage, disasm satu fungsi, xref string, hex search, template solver angr. Helper stdlib Python
+di atas binutils; radare2/Ghidra/gdb/angr opsional.
 
-### `piccoma-download` — disassembly manga (Piccoma)
+### Part 2 — Piccoma de-scramble
 
 - Scramble halaman: XOR byte dengan Galois LFSR (seed 37, tap 11); seed = turunan checksum
   segmen URL gambar + digit-sum `expires`; permutasi tile = `seedrandom.shuffle`.
-- `unscramble_pages.py` — de-scramble folder/URL, lapor metrik seam, rebuild PDF+CBZ.
 - URL CDN `pcm.kakaocdn.net/dna/<x>/<y>/<cs>/iNNNNN.jpg?credential=..&expires=..&signature=..`
   — `<cs>` diabaikan CDN, signature tidak terikat path, `expires` 24 jam → `refetch_with_fresh_sig.py`.
-- Kuji gratis (`free-points-kuji.md`), klaim WF (`POST /web/user/access`), struktur halaman.
+- Kuji gratis, klaim WF (`POST /web/user/access`), status lock (free / waitfree / point).
 
 ## Install
 
 ```bash
 git clone https://github.com/Arybil/disassembly-manga.git
 cd disassembly-manga
-bash install.sh            # -> ~/.hermes/skills/software-development/reverse-engineering
-                          #    ~/.hermes/skills/media/piccoma-download
+bash install.sh            # -> ~/.hermes/skills/media/disassembly-manga
 ```
 
 ```python
-skill_view(name='reverse-engineering')
-skill_view(name='piccoma-download')
+skill_view(name='disassembly-manga')
 ```
 
-Manual: copy folder `skills/<kategori>/<nama>/` ke `~/.hermes/skills/<kategori>/<nama>/`.
+Manual: copy `skills/media/disassembly-manga/` ke `~/.hermes/skills/media/disassembly-manga/`.
 
 ## Contoh
 
 ```bash
+S=skills/media/disassembly-manga/scripts
+
 # disassembly
-python3 skills/software-development/reverse-engineering/scripts/triage.py ./chal
-python3 skills/software-development/reverse-engineering/scripts/disasm.py ./chal --functions
-python3 skills/software-development/reverse-engineering/scripts/disasm.py ./chal --func main
-python3 skills/software-development/reverse-engineering/scripts/disasm.py ./chal --xref "Correct"
-python3 skills/software-development/reverse-engineering/scripts/disasm.py ./chal --hex 48c7c0
-~/.venvs/angr/bin/python skills/software-development/reverse-engineering/scripts/angr_template.py \
-    ./chal --stdin --len 32 --find Correct --avoid Wrong
+python3 $S/triage.py ./chal
+python3 $S/disasm.py ./chal --functions
+python3 $S/disasm.py ./chal --func main
+python3 $S/disasm.py ./chal --xref "Correct"
+python3 $S/disasm.py ./chal --hex 48c7c0
+~/.venvs/angr/bin/python $S/angr_template.py ./chal --stdin --len 32 --find Correct --avoid Wrong
 
 # manga: de-scramble halaman Piccoma
-python3 skills/media/piccoma-download/scripts/unscramble_pages.py --dir ~/piccoma/220505/ep07
-python3 skills/media/piccoma-download/scripts/unscramble_pages.py --urls urls.json --seed <SEED>
+python3 $S/unscramble_pages.py --dir ~/piccoma/220505/ep07
+python3 $S/unscramble_pages.py --urls urls.json --seed <SEED> --rebuild --seam
 ```
 
 ## Dependensi

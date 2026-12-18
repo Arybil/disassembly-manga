@@ -19,4 +19,4 @@ done
 
 echo
 echo "$installed skill(s) installed under $HERMES_HOME/skills"
-echo "load with: skill_view(name='reverse-engineering') / skill_view(name='piccoma-download')"
+echo "load with: skill_view(name='disassembly-manga')"

@@ -1,23 +1,133 @@
 ---
-name: piccoma-download
-description: "Use when pulling Piccoma manga: data, chapters, pages."
+name: disassembly-manga
+description: "Use when disassembling binaries (triage, disasm, angr) or pulling, de-scrambling and translating Piccoma manga."
 version: 1.0.0
-author: Hermes Agent
+author: Arybil (Arybil), Hermes Agent
 license: MIT
 platforms: [linux, macos]
 metadata:
   hermes:
-    tags: [Manga, Piccoma, Scrape, Geo-block, Downloads]
-    related_skills: [blocked-page-recovery, comix-li-download, manga-auto-translate, pdf]
+    tags: [reverse-engineering, disassembly, binary, objdump, ghidra, radare2, angr, gdb, manga, piccoma, scramble, downloads, geo-block]
+    related_skills: [systematic-debugging, blocked-page-recovery, manga-auto-translate, pdf, softkomik-ai-translate]
 ---
 
-# Piccoma Download
+# Disassembly Manga
+
+Repo: https://github.com/Arybil/disassembly-manga (skill id `disassembly-manga`).
+
+One skill, two jobs:
+
+1. **Reverse engineering & disassembly** — triage ELF/PE/Mach-O, disassemble a function, xref a
+   string, solve input checks with angr (below, part 1).
+2. **Piccoma manga pipeline** — fetch product/episode data, unlock free chapters, **de-scramble
+   the 50 px tile scramble** (LFSR + seedrandom), package PDF/CBZ, then translate/upload
+   (below, part 2).
+
+Scripts from both parts live in this skill's `scripts/`; references in `references/`.
+
+## Part 1 — Reverse engineering & disassembly (general)
+
+Analyze compiled binaries (ELF/PE/Mach-O): fast triage, disassemble a function, find string
+xrefs, trace at runtime, and solve input checks with angr. Helpers are stdlib Python around
+binutils; radare2/Ghidra/gdb/angr are optional power tools (see `references/`).
+
+### When to Use
+
+- User hands a binary/crackme/challenge: "apa ini", "cari flag/password", "bypass check ini".
+- Need disassembly of one function, xrefs to a string, or a byte patch.
+- License/input validation, checksum puzzles, custom VM / bytecode.
+- Malware-ish sample that must be understood before running.
+- Don't use for: source-level debugging (use `systematic-debugging`, `python-debugpy`); web/API pentest.
+
+### Prerequisites
+
+- binutils: `objdump`, `readelf`, `nm`, `strings` (Linux default; `apt-get install binutils`).
+- Optional: `gdb` (+ pwndbg), `radare2`/`rizin`, Ghidra (headless), `strace`/`ltrace`,
+  Python `angr` + `capstone`.
+- Check: `terminal(command=\"command -v objdump readelf nm strings file\")`.
+
+### How to Run
+
+Use `terminal` to call the helpers (paths relative to this skill dir):
+
+```bash
+# 1) triage: type, arch, protections, imports, keyword strings, entropy
+python3 scripts/triage.py ./chal [--json]
+
+# 2) list functions / disassemble one / range
+python3 scripts/disasm.py ./chal --functions
+python3 scripts/disasm.py ./chal --func main
+python3 scripts/disasm.py ./chal --start 0x1140 --stop 0x1200
+
+# 3) who references a string? (string -> file offset -> VA -> xref in .text)
+python3 scripts/disasm.py ./chal --xref "Correct"
+
+# 4) angr solver (input on stdin / argv)
+python3 scripts/angr_template.py ./chal --find "Correct" --avoid "Wrong" --stdin --len 32
+```
+
+### Quick Reference
+
+```bash
+file chal; readelf -hW chal | head -20
+readelf -lW chal | grep GNU_STACK          # RWE = no NX
+readelf -dW chal | grep -E 'BIND_NOW|FLAGS' # RELRO / PIE hints
+nm -n chal | head -30; nm -D chal          # symbols / imports
+objdump -d -M intel chal                   # disassemble all
+strings -n 5 -tx chal | grep -iE 'flag|pass|secret|correct|wrong|key'
+objdump -d -M intel chal | grep -n "2004"   # xref hex address (see references)
+strace -f ./chal; ltrace ./chal
+gdb -q ./chal -ex 'b *main' -ex run -ex 'x/10i $pc' -ex quit
+```
+
+More in `references/tool-cheatsheet.md` (radare2, Ghidra headless, gdb, checksec),
+`references/angr-recipes.md` (find/avoid, argv, veritesting, hooks), and
+`references/anti-analysis.md` (patching, packing, anti-debug, custom VM).
+
+### Procedure
+
+1. **Triage** — `triage.py`: record class/arch/entry, protections (NX/PIE/canary/RELRO), imports,
+   interesting strings. Done when you can name the checking flow's likely function.
+2. **Locate the check** — pick a success/fail string (`strings -tx`), run `disasm.py --xref` to
+   find the comparing code. Done when you have the function + compare instruction.
+3. **Static read** — `disasm.py --func <sym>` (or Ghidra decompiler). Annotate inputs, constants,
+   loops. Done when the input→output transform is written in plain words.
+4. **Dynamic confirm** — `strace`/`ltrace`, or a gdb breakpoint at the compare with args
+   (`x/s $rsi` etc.). Done when you see real compared bytes for a known input.
+5. **Solve or patch** — invert the transform in Python, or angr for constraint cases. Patch
+   variant: change the branch (r2 `wa jmp ...`) or NOP the compare.
+6. **Verify + report** — rerun the binary with the recovered input: success path; for a patch,
+   show the byte diff and the new behaviour. Record hash + addresses in the write-up.
+
+### Pitfalls
+
+- **PIE**: objdump addresses are file-relative offsets. Runtime address = offset + load base
+  (`gdb: info proc mappings`). Pass file offsets to `--start/--stop`.
+- **Stripped**: no `main`. In `_start`, `rdi` is passed to `__libc_start_main` → that is main.
+- **`strings -tx` offset ≠ virtual address.** Map file offset to VA with section headers
+  (`readelf -SW`, `.rodata`: Offset vs Addr) or just let `disasm.py --xref` do it.
+- **Packing**: `.text` entropy > 7 or UPX header → unpack first (`references/anti-analysis.md`).
+- **UTF-16 / stack strings / XOR** — `strings -e l`, and run single-byte XOR scan if strings look garbage.
+- **Anti-debug** — check `ptrace`; patch the branch or run in a container/VM. Untrusted binaries:
+  never on the host; use a disposable sandbox.
+- **angr state explosion** — `veritesting=True`, hook expensive functions, constrain input to
+  printable, prefer `find=<addr>` over a string match.
+
+### Verification
+
+- Recovered input runs the binary to the success path (paste the output).
+- Patch: bytes before/after + behaviour change (e.g. "Wrong" → "Correct").
+- Every claim (function name, address, protection) cites triage/disasm output, never memory.
+
+---
+
+## Part 2 — Piccoma: download, de-scramble, points, accounts
 
 Extract everything about a Piccoma (ピッコマ) title: product metadata, the full episode list
 with real prices, and the page images of every **free** episode — then hand it back as files
 plus a numbers-first report.
 
-## When to Use
+### When to Use
 
 - The user drops a `piccoma.com/web/product/<PID>` link, or names a Piccoma work and wants its
   chapters.
@@ -29,7 +139,7 @@ plus a numbers-first report.
 Not for: Korean/other webtoon hosts, or translating the pages after download
 (`manga-auto-translate`).
 
-## Hard constraint first: the site is Japan-only
+### Hard constraint first: the site is Japan-only
 
 `piccoma.com` returns `200` with a stub to any non-Japanese IP: "本ページは日本国内でのみ閲覧いただけ
 ます / this service can only be used from Japan". Title tag is the generic site title, body ~7 KB.
@@ -49,7 +159,7 @@ Route only the HTML through the proxy. The image CDN `pcm.kakaocdn.net` is **not
 fetch it directly with `curl`, ~10x faster than a free proxy. Signs you are still on the
 stub: no `og:title` with a Japanese work name, no `data-episode_id` anywhere in the body.
 
-## Procedure
+### Procedure
 
 1. **Product page** `https://piccoma.com/web/product/<PID>` via the JP proxy → save HTML.
    Everything needed for the report is in it: `og:title/og:image/og:description`,
@@ -85,7 +195,7 @@ curl -K /tmp/dl.cfg --parallel --parallel-max 8 -sS -A "Mozilla/5.0" \
 7. **Deliver** into `~/piccoma/<PID>/`: `cover.png`, `epNN/` raw JPGs, `epNN.pdf`, `epNN.cbz`,
    `<PID>.json` (all metadata + episode table + file manifest), `README.txt` (plain summary).
 
-## Account, login, and the four lock states
+### Account, login, and the four lock states
 
 A Piccoma web account is free and unlocks the 待てば (wait-free) chapters. Whole flow over curl
 through a JP proxy, cookie jar in `-c/-b`: 
@@ -128,7 +238,7 @@ whose `epNN/` already has JPEGs and re-tests `/web/viewer/s/...` is enough; the 
 grabber: `scripts/grab_next.py` (copy to `~/.hermes/scripts/` for the cron runner, which only accepts
 paths relative to that dir).
 
-### One account = one instant wait-free ticket
+#### One account = one instant wait-free ticket
 
 A freshly registered account can read the chapter that was 待てば for the previous account
 **immediately** (`PCM-epList_status_waitfreeRead` with a ~71 h 閲覧期限), so the cheapest way to pull
@@ -137,7 +247,7 @@ the wait-free block is one account per chapter instead of waiting ~23 h each. Ke
 page list — that also survives one account's cookie expiring. Paid (`_status_point`) chapters are
 the only ones an account cannot unlock.
 
-### Choosing the mailbox for the verification link
+#### Choosing the mailbox for the verification link
 
 The registration is worthless until the `signature/<hash>` link is opened: the "認証メールを送信しました"
 page is only a claim that mail was sent. Read the link from a mailbox you can actually query — the
@@ -163,7 +273,7 @@ address before spending anything.
   few seconds and confirm the balance went back up. Never assume delivery: piccoma.jp mail stayed
   missing in purchased outlook.com inboxes past 10 minutes, so cancel unused orders instead of idle-waiting.
 
-### Email address rules at signup
+#### Email address rules at signup
 
 - One address = one account. Re-submitting a registered address returns the generic error page
   (title `ピッコマ…`, body `エラー | ピッコマWEBのホームへ`), never an "already registered" line —
@@ -174,7 +284,7 @@ address before spending anything.
 - To tell "address rejected" from "proxy IP throttled", submit a random throwaway address on a fresh
   session: if that reaches 認証メールを送信しました, the block is the address, not the IP.
 
-## Scrambled pages (`isScrambled: true`)
+### Scrambled pages (`isScrambled: true`)
 
 Piccoma's viewer HTML declares `_pdata_.isScrambled` plus per-image `{path, width, height}`. When
 `isScrambled` is true the served JPEG is cut into a 50 px tile grid whose tiles were shuffled
@@ -206,7 +316,7 @@ Use `scripts/unscramble_pages.py` (self-contained: seeds from `--urls` or `--see
 `vendor/seedrandom.js` beside it, `--rebuild` for PDF/CBZ, `--seam` to verify the metric).
 Full algorithm, the LFSR `dd` code and pitfalls: `references/scrambled-pages.md`.
 
-## Pitfalls that cost real time
+### Pitfalls that cost real time
 
 - **A PDF that looks shredded is not a corrupt download.** Check `_pdata_.isScrambled` and the
   per-file JPEG tail (`ff d9`) instead of re-downloading: scrambled pages pass every integrity test
@@ -229,7 +339,7 @@ Full algorithm, the LFSR `dd` code and pitfalls: `references/scrambled-pages.md`
   the profile page echoes it back; use plain letters to avoid the inappropriate-string (610) and
   birthday (611) rejections.
 
-## Report shape the user expects
+### Report shape the user expects
 
 Numbers first, then artifact paths, then one next step. Concretely: title/author/publisher/
 serialisation/likes; the **whole** episode table (no, episode id, price, free/wait-free/paid, page
